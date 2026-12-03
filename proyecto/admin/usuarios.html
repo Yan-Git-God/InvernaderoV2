@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#2e7d32">
     <link rel="icon" href="../img/icon-192.png">
     <link rel="apple-touch-icon" href="../img/icon-192.png">
-    <script src="../js/datos.js"></script>
+    <script src="../js/api.js"></script>
     <script src="../js/sesion.js"></script>
     <script src="../js/pwa.js"></script>
     <script>exigirRol("admin")</script>
@@ -28,27 +28,16 @@
 
     <main x-data="usuariosAdmin()">
 
-        <form @submit.prevent="crear()" novalidate>
-            <h2>Crear usuario</h2>
-
-            <label for="nombreNuevo">Nombre completo:</label>
-            <input type="text" id="nombreNuevo" maxlength="60" x-model="nuevo.nombre" :class="{ 'campo-error': errores.nombre }">
-            <p class="error" x-cloak x-show="errores.nombre" x-text="errores.nombre"></p>
-
-            <label for="usuarioNuevo">Nombre de usuario:</label>
-            <input type="text" id="usuarioNuevo" maxlength="20" x-model="nuevo.usuario" :class="{ 'campo-error': errores.usuario }">
-            <p class="error" x-cloak x-show="errores.usuario" x-text="errores.usuario"></p>
-
-            <label for="passwordNuevo">Contraseña:</label>
-            <input type="password" id="passwordNuevo" maxlength="30" x-model="nuevo.password" :class="{ 'campo-error': errores.password }">
-            <p class="error" x-cloak x-show="errores.password" x-text="errores.password"></p>
-
-            <button type="submit">Crear usuario</button>
-        </form>
+        <div class="acciones-barra">
+            <button type="button" @click="abrirModal()">Crear usuario</button>
+        </div>
 
         <p class="exito" x-cloak x-show="mensaje" x-text="mensaje"></p>
+        <p class="error" x-cloak x-show="errorAccion" x-text="errorAccion"></p>
+        <p x-show="cargando">Cargando...</p>
+        <p class="error" x-cloak x-show="errorCarga" x-text="errorCarga"></p>
 
-        <section>
+        <section x-cloak x-show="!cargando && !errorCarga">
             <h2>Usuarios registrados</h2>
 
             <label for="busqueda">Buscar por nombre o usuario:</label>
@@ -62,8 +51,8 @@
                         <tr>
                             <th class="ordenable" @click="ordenarPor('nombre')">Nombre <span x-text="flecha('nombre')"></span></th>
                             <th class="ordenable" @click="ordenarPor('usuario')">Usuario <span x-text="flecha('usuario')"></span></th>
-                            <th class="ordenable" @click="ordenarPor('cultivos')">Cultivos <span x-text="flecha('cultivos')"></span></th>
-                            <th class="ordenable" @click="ordenarPor('sensores')">Sensores <span x-text="flecha('sensores')"></span></th>
+                            <th class="ordenable" @click="ordenarPor('totalCultivos')">Cultivos <span x-text="flecha('totalCultivos')"></span></th>
+                            <th class="ordenable" @click="ordenarPor('totalSensores')">Sensores <span x-text="flecha('totalSensores')"></span></th>
                             <th>Acciones</th>
                         </tr>
                     </thead>
@@ -72,8 +61,8 @@
                             <tr>
                                 <td x-text="u.nombre"></td>
                                 <td x-text="u.usuario"></td>
-                                <td x-text="u.cultivos.length"></td>
-                                <td x-text="u.sensores.length"></td>
+                                <td x-text="u.totalCultivos"></td>
+                                <td x-text="u.totalSensores"></td>
                                 <td>
                                     <a class="btn-editar" :href="'invernaderos.html?usuario=' + u.id">Ver invernadero</a>
                                     <button type="button" class="btn-peligro" @click="eliminar(u)">Eliminar</button>
@@ -85,32 +74,75 @@
             </div>
         </section>
 
+        <div class="modal-fondo" x-cloak x-show="modalAbierto" @click.self="cerrarModal()" @keydown.escape.window="cerrarModal()">
+            <div class="modal" role="dialog" aria-modal="true" aria-labelledby="tituloModal">
+                <form @submit.prevent="crear()" novalidate>
+                    <h2 id="tituloModal">Crear usuario</h2>
+
+                    <label for="nombreNuevo">Nombre completo:</label>
+                    <input type="text" id="nombreNuevo" x-ref="campoNombre" maxlength="60" x-model="nuevo.nombre" :class="{ 'campo-error': errores.nombre }">
+                    <p class="error" x-cloak x-show="errores.nombre" x-text="errores.nombre"></p>
+
+                    <label for="usuarioNuevo">Nombre de usuario:</label>
+                    <input type="text" id="usuarioNuevo" maxlength="20" x-model="nuevo.usuario" :class="{ 'campo-error': errores.usuario }">
+                    <p class="error" x-cloak x-show="errores.usuario" x-text="errores.usuario"></p>
+
+                    <label for="passwordNuevo">Contraseña:</label>
+                    <input type="password" id="passwordNuevo" maxlength="30" x-model="nuevo.password" :class="{ 'campo-error': errores.password }">
+                    <p class="error" x-cloak x-show="errores.password" x-text="errores.password"></p>
+
+                    <p class="error" x-cloak x-show="errorGeneral" x-text="errorGeneral"></p>
+
+                    <button type="submit" :disabled="enviando">Crear usuario</button>
+                    <button type="button" class="btn-secundario" @click="cerrarModal()">Cancelar</button>
+                </form>
+            </div>
+        </div>
+
     </main>
 
     <script>
         function usuariosAdmin() {
             return {
-                datos: { usuarios: [] },
+                usuarios: [],
                 busqueda: "",
                 orden: "nombre",
                 direccion: "asc",
+                cargando: true,
+                errorCarga: "",
+                errorAccion: "",
+                mensaje: "",
+                modalAbierto: false,
+                enviando: false,
                 nuevo: { nombre: "", usuario: "", password: "" },
                 errores: {},
-                mensaje: "",
+                errorGeneral: "",
 
-                init() {
-                    this.datos = cargarDatos();
+                async init() {
+                    if (!usuarioActual()) {
+                        return;
+                    }
+                    try {
+                        await this.cargar();
+                    } catch (error) {
+                        this.errorCarga = error.message;
+                    } finally {
+                        this.cargando = false;
+                    }
+                },
+
+                async cargar() {
+                    this.usuarios = await api("/usuarios");
                 },
 
                 get usuariosFiltrados() {
                     const texto = this.busqueda.trim().toLowerCase();
                     const factor = this.direccion === "asc" ? 1 : -1;
-                    return this.datos.usuarios
-                        .filter((u) => u.rol === "usuario")
+                    return this.usuarios
                         .filter((u) => texto === "" || u.nombre.toLowerCase().includes(texto) || u.usuario.includes(texto))
                         .sort((a, b) => {
-                            if (this.orden === "cultivos" || this.orden === "sensores") {
-                                return (a[this.orden].length - b[this.orden].length) * factor;
+                            if (this.orden === "totalCultivos" || this.orden === "totalSensores") {
+                                return (a[this.orden] - b[this.orden]) * factor;
                             }
                             return String(a[this.orden]).localeCompare(String(b[this.orden]), "es") * factor;
                         });
@@ -132,13 +164,24 @@
                     return this.direccion === "asc" ? "▲" : "▼";
                 },
 
+                abrirModal() {
+                    this.nuevo = { nombre: "", usuario: "", password: "" };
+                    this.errores = {};
+                    this.errorGeneral = "";
+                    this.modalAbierto = true;
+                    this.$nextTick(() => this.$refs.campoNombre.focus());
+                },
+
+                cerrarModal() {
+                    this.modalAbierto = false;
+                },
+
                 validar() {
                     const errores = {};
-                    const nombre = this.nuevo.nombre.trim();
                     const usuario = this.nuevo.usuario.trim().toLowerCase();
                     const password = this.nuevo.password;
 
-                    if (nombre === "") {
+                    if (this.nuevo.nombre.trim() === "") {
                         errores.nombre = "Ingresa el nombre completo.";
                     }
 
@@ -148,8 +191,6 @@
                         errores.usuario = "El usuario debe tener al menos 3 caracteres.";
                     } else if (!/^[a-z0-9_]+$/.test(usuario)) {
                         errores.usuario = "Usa solo letras, números o guion bajo.";
-                    } else if (this.datos.usuarios.some((u) => u.usuario === usuario)) {
-                        errores.usuario = "Ese nombre de usuario ya existe.";
                     }
 
                     if (password === "") {
@@ -161,38 +202,44 @@
                     return errores;
                 },
 
-                crear() {
-                    this.mensaje = "";
+                async crear() {
+                    this.errorGeneral = "";
                     this.errores = this.validar();
                     if (Object.keys(this.errores).length > 0) {
                         return;
                     }
 
-                    const usuario = this.nuevo.usuario.trim().toLowerCase();
-                    this.datos.usuarios.push({
-                        id: siguienteId(this.datos.usuarios),
-                        usuario: usuario,
-                        password: this.nuevo.password,
-                        nombre: this.nuevo.nombre.trim(),
-                        rol: "usuario",
-                        cultivos: [],
-                        sensores: [],
-                        lecturas: []
-                    });
-                    guardarDatos(this.datos);
-
-                    this.mensaje = "Usuario " + usuario + " creado con su invernadero vacío.";
-                    this.nuevo = { nombre: "", usuario: "", password: "" };
+                    this.enviando = true;
+                    try {
+                        const creado = await api("/usuarios", { metodo: "POST", cuerpo: this.nuevo });
+                        await this.cargar();
+                        this.modalAbierto = false;
+                        this.mensaje = "Usuario " + creado.usuario + " creado con su invernadero vacío.";
+                    } catch (error) {
+                        if (Object.keys(error.errores).length > 0) {
+                            this.errores = error.errores;
+                        } else {
+                            this.errorGeneral = error.message;
+                        }
+                    } finally {
+                        this.enviando = false;
+                    }
                 },
 
-                eliminar(usuario) {
+                async eliminar(usuario) {
                     const texto = "¿Eliminar a " + usuario.nombre + " y todos sus cultivos, sensores y datos registrados?";
                     if (!confirm(texto)) {
                         return;
                     }
-                    this.datos.usuarios = this.datos.usuarios.filter((u) => u.id !== usuario.id);
-                    guardarDatos(this.datos);
-                    this.mensaje = "Se eliminó a " + usuario.nombre + " y todos sus registros.";
+                    this.errorAccion = "";
+                    this.mensaje = "";
+                    try {
+                        await api("/usuarios/" + usuario.id, { metodo: "DELETE" });
+                        await this.cargar();
+                        this.mensaje = "Se eliminó a " + usuario.nombre + " y todos sus registros.";
+                    } catch (error) {
+                        this.errorAccion = error.message;
+                    }
                 }
             };
         }

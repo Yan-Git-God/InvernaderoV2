@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#2e7d32">
     <link rel="icon" href="../img/icon-192.png">
     <link rel="apple-touch-icon" href="../img/icon-192.png">
-    <script src="../js/datos.js"></script>
+    <script src="../js/api.js"></script>
     <script src="../js/sesion.js"></script>
     <script src="../js/pwa.js"></script>
     <script>exigirRol("admin")</script>
@@ -30,13 +30,16 @@
 
         <p>Hola, <span x-text="nombre"></span></p>
 
-        <section>
+        <p x-show="cargando">Cargando...</p>
+        <p class="error" x-cloak x-show="errorCarga" x-text="errorCarga"></p>
+
+        <section x-cloak x-show="!cargando && !errorCarga">
             <h2>Resumen global</h2>
-            <p>Usuarios registrados: <span x-text="usuarios.length"></span></p>
-            <p>Invernaderos: <span x-text="usuarios.length"></span></p>
-            <p>Cultivos totales: <span x-text="totalCultivos"></span></p>
-            <p>Sensores totales: <span x-text="totalSensores"></span></p>
-            <p>Datos recolectados: <span x-text="totalLecturas"></span></p>
+            <p>Usuarios registrados: <span x-text="resumen.usuarios"></span></p>
+            <p>Invernaderos: <span x-text="resumen.invernaderos"></span></p>
+            <p>Cultivos totales: <span x-text="resumen.cultivos"></span></p>
+            <p>Sensores totales: <span x-text="resumen.sensores"></span></p>
+            <p>Datos recolectados: <span x-text="resumen.lecturas"></span></p>
         </section>
 
     </main>
@@ -45,27 +48,23 @@
         function inicioAdmin() {
             return {
                 nombre: "",
-                usuarios: [],
+                cargando: true,
+                errorCarga: "",
+                resumen: { usuarios: 0, invernaderos: 0, cultivos: 0, sensores: 0, lecturas: 0 },
 
-                init() {
+                async init() {
                     const actual = usuarioActual();
                     if (!actual) {
                         return;
                     }
                     this.nombre = actual.nombre;
-                    this.usuarios = cargarDatos().usuarios.filter((u) => u.rol === "usuario");
-                },
-
-                get totalCultivos() {
-                    return this.usuarios.reduce((total, u) => total + u.cultivos.length, 0);
-                },
-
-                get totalSensores() {
-                    return this.usuarios.reduce((total, u) => total + u.sensores.length, 0);
-                },
-
-                get totalLecturas() {
-                    return this.usuarios.reduce((total, u) => total + u.lecturas.length, 0);
+                    try {
+                        this.resumen = await api("/resumen/admin");
+                    } catch (error) {
+                        this.errorCarga = error.message;
+                    } finally {
+                        this.cargando = false;
+                    }
                 }
             };
         }

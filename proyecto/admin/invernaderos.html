@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#2e7d32">
     <link rel="icon" href="../img/icon-192.png">
     <link rel="apple-touch-icon" href="../img/icon-192.png">
-    <script src="../js/datos.js"></script>
+    <script src="../js/api.js"></script>
     <script src="../js/sesion.js"></script>
     <script src="../js/pwa.js"></script>
     <script>exigirRol("admin")</script>
@@ -28,69 +28,76 @@
 
     <main x-data="invernaderosGlobales()">
 
-        <label for="filtroUsuario">Filtrar por usuario:</label>
-        <select id="filtroUsuario" x-model="filtroUsuario">
-            <option value="todos">Todos</option>
-            <template x-for="u in usuarios" :key="u.id">
-                <option :value="u.id" x-text="u.nombre"></option>
+        <p x-show="cargando">Cargando...</p>
+        <p class="error" x-cloak x-show="errorCarga" x-text="errorCarga"></p>
+
+        <div x-cloak x-show="!cargando && !errorCarga">
+
+            <label for="filtroUsuario">Filtrar por usuario:</label>
+            <select id="filtroUsuario" x-model="filtroUsuario">
+                <option value="todos">Todos</option>
+                <template x-for="u in usuarios" :key="u.id">
+                    <option :value="u.id" x-text="u.nombre"></option>
+                </template>
+            </select>
+
+            <p x-cloak x-show="invernaderos.length === 0">No hay usuarios registrados.</p>
+
+            <template x-for="g in invernaderos" :key="g.usuario.id">
+                <section>
+                    <h2 x-text="g.usuario.nombre"></h2>
+
+                    <h3>Cultivos</h3>
+                    <p x-cloak x-show="g.cultivos.length === 0">Este invernadero no tiene cultivos.</p>
+                    <div class="tabla-scroll" x-show="g.cultivos.length > 0">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Nombre</th>
+                                    <th>Tipo</th>
+                                    <th>Fecha de cultivo</th>
+                                    <th>Estacional</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <template x-for="c in g.cultivos" :key="c.id">
+                                    <tr>
+                                        <td x-text="c.nombre"></td>
+                                        <td x-text="c.tipo"></td>
+                                        <td x-text="formatoFecha(c.fecha)"></td>
+                                        <td x-text="c.estacional ? 'Sí' : 'No'"></td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <h3>Sensores</h3>
+                    <p x-cloak x-show="g.sensores.length === 0">Este invernadero no tiene sensores.</p>
+                    <div class="tabla-scroll" x-show="g.sensores.length > 0">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Nombre</th>
+                                    <th>Descripción</th>
+                                    <th>Unidad</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <template x-for="s in g.sensores" :key="s.id">
+                                    <tr>
+                                        <td x-text="s.nombre"></td>
+                                        <td x-text="s.descripcion"></td>
+                                        <td x-text="s.unidad"></td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
             </template>
-        </select>
 
-        <p x-cloak x-show="usuariosMostrados.length === 0">No hay usuarios registrados.</p>
-
-        <template x-for="u in usuariosMostrados" :key="u.id">
-            <section>
-                <h2 x-text="u.nombre"></h2>
-
-                <h3>Cultivos</h3>
-                <p x-cloak x-show="u.cultivos.length === 0">Este invernadero no tiene cultivos.</p>
-                <div class="tabla-scroll" x-show="u.cultivos.length > 0">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>Nombre</th>
-                                <th>Tipo</th>
-                                <th>Fecha de cultivo</th>
-                                <th>Estacional</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <template x-for="c in u.cultivos" :key="c.id">
-                                <tr>
-                                    <td x-text="c.nombre"></td>
-                                    <td x-text="c.tipo"></td>
-                                    <td x-text="formatoFecha(c.fecha)"></td>
-                                    <td x-text="c.estacional ? 'Sí' : 'No'"></td>
-                                </tr>
-                            </template>
-                        </tbody>
-                    </table>
-                </div>
-
-                <h3>Sensores</h3>
-                <p x-cloak x-show="u.sensores.length === 0">Este invernadero no tiene sensores.</p>
-                <div class="tabla-scroll" x-show="u.sensores.length > 0">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>Nombre</th>
-                                <th>Descripción</th>
-                                <th>Unidad</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <template x-for="s in u.sensores" :key="s.id">
-                                <tr>
-                                    <td x-text="s.nombre"></td>
-                                    <td x-text="s.descripcion"></td>
-                                    <td x-text="s.unidad"></td>
-                                </tr>
-                            </template>
-                        </tbody>
-                    </table>
-                </div>
-            </section>
-        </template>
+        </div>
 
     </main>
 
@@ -98,26 +105,46 @@
         function invernaderosGlobales() {
             return {
                 usuarios: [],
+                invernaderos: [],
                 filtroUsuario: "todos",
+                cargando: true,
+                errorCarga: "",
 
-                init() {
-                    this.usuarios = cargarDatos().usuarios.filter((u) => u.rol === "usuario");
-                    const id = new URLSearchParams(location.search).get("usuario");
-                    if (id && this.usuarios.some((u) => String(u.id) === id)) {
-                        this.filtroUsuario = id;
+                async init() {
+                    if (!usuarioActual()) {
+                        return;
                     }
+                    try {
+                        this.usuarios = await api("/usuarios");
+                        const id = new URLSearchParams(location.search).get("usuario");
+                        if (id && this.usuarios.some((u) => u.id === id)) {
+                            this.filtroUsuario = id;
+                        }
+                        await this.cargar();
+                    } catch (error) {
+                        this.errorCarga = error.message;
+                    } finally {
+                        this.cargando = false;
+                    }
+                    this.$watch("filtroUsuario", () => this.recargar());
                 },
 
-                get usuariosMostrados() {
-                    if (this.filtroUsuario === "todos") {
-                        return this.usuarios;
+                async cargar() {
+                    const consulta = this.filtroUsuario === "todos" ? "" : "?usuario=" + encodeURIComponent(this.filtroUsuario);
+                    this.invernaderos = await api("/invernaderos" + consulta);
+                },
+
+                async recargar() {
+                    this.errorCarga = "";
+                    try {
+                        await this.cargar();
+                    } catch (error) {
+                        this.errorCarga = error.message;
                     }
-                    return this.usuarios.filter((u) => String(u.id) === String(this.filtroUsuario));
                 },
 
                 formatoFecha(fecha) {
-                    const partes = fecha.split("-");
-                    return partes[2] + "/" + partes[1] + "/" + partes[0];
+                    return formatoFecha(fecha);
                 }
             };
         }
