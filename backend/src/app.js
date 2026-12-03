@@ -1,10 +1,11 @@
 const express = require("express");
 const { FRONTEND_DIR } = require("./config/env");
 const rutas = require("./routes");
+const manejarErrores = require("./middlewares/error.middleware");
 
 const app = express();
 
-app.use(express.json());
+app.use(express.json({ limit: "100kb" }));
 
 app.use("/api", rutas);
 app.use("/api", (req, res) => {
@@ -13,14 +14,6 @@ app.use("/api", (req, res) => {
 
 app.use(express.static(FRONTEND_DIR));
 
-app.use((err, req, res, next) => {
-    const estado = err.status || 500;
-    if (estado >= 500) {
-        console.error(err);
-    }
-    res.status(estado).json({
-        mensaje: estado >= 500 ? "Error interno del servidor" : "Petición no válida"
-    });
-});
+app.use(manejarErrores);
 
 module.exports = app;
