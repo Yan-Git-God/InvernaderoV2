@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#2e7d32">
     <link rel="icon" href="img/icon-192.png">
     <link rel="apple-touch-icon" href="img/icon-192.png">
-    <script src="js/datos.js"></script>
+    <script src="js/api.js"></script>
     <script src="js/sesion.js"></script>
     <script src="js/pwa.js"></script>
     <script defer src="js/vendor/alpine.min.js"></script>
@@ -20,16 +20,16 @@
 
     <form x-data="login()" @submit.prevent="enviar()" novalidate>
         <label for="usuario">Usuario:</label>
-        <input type="text" id="usuario" x-model="usuario" :class="{ 'campo-error': errores.usuario }">
+        <input type="text" id="usuario" x-model="usuario" autocomplete="username" :class="{ 'campo-error': errores.usuario }">
         <p class="error" x-cloak x-show="errores.usuario" x-text="errores.usuario"></p>
 
         <label for="password">Contraseña:</label>
-        <input type="password" id="password" x-model="password" :class="{ 'campo-error': errores.password }">
+        <input type="password" id="password" x-model="password" autocomplete="current-password" :class="{ 'campo-error': errores.password }">
         <p class="error" x-cloak x-show="errores.password" x-text="errores.password"></p>
 
         <p class="error" x-cloak x-show="errorGeneral" x-text="errorGeneral"></p>
 
-        <button type="submit">Ingresar</button>
+        <button type="submit" :disabled="enviando">Ingresar</button>
     </form>
 
     <p>¿No tienes cuenta? <a href="registro.html">Crear cuenta</a></p>
@@ -51,20 +51,20 @@
                 password: "",
                 errores: {},
                 errorGeneral: "",
+                enviando: false,
 
                 init() {
                     const actual = usuarioActual();
                     if (actual) {
-                        location.replace(rutaPanel(actual, ""));
+                        location.replace(rutaPanel(actual));
                     }
                 },
 
-                enviar() {
+                async enviar() {
                     this.errores = {};
                     this.errorGeneral = "";
 
-                    const usuario = this.usuario.trim();
-                    if (usuario === "") {
+                    if (this.usuario.trim() === "") {
                         this.errores.usuario = "Ingresa tu usuario.";
                     }
                     if (this.password.trim() === "") {
@@ -74,12 +74,15 @@
                         return;
                     }
 
-                    const encontrado = iniciarSesion(usuario, this.password);
-                    if (!encontrado) {
-                        this.errorGeneral = "Usuario o contraseña incorrectos.";
-                        return;
+                    this.enviando = true;
+                    try {
+                        const encontrado = await iniciarSesion(this.usuario.trim(), this.password);
+                        location.href = rutaPanel(encontrado);
+                    } catch (error) {
+                        this.errorGeneral = error.message;
+                    } finally {
+                        this.enviando = false;
                     }
-                    location.href = rutaPanel(encontrado, "");
                 }
             };
         }

@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#2e7d32">
     <link rel="icon" href="img/icon-192.png">
     <link rel="apple-touch-icon" href="img/icon-192.png">
-    <script src="js/datos.js"></script>
+    <script src="js/api.js"></script>
     <script src="js/sesion.js"></script>
     <script src="js/pwa.js"></script>
     <script defer src="js/vendor/alpine.min.js"></script>
@@ -35,7 +35,9 @@
         <input type="password" id="confirmacion" maxlength="30" x-model="nuevo.confirmacion" :class="{ 'campo-error': errores.confirmacion }">
         <p class="error" x-cloak x-show="errores.confirmacion" x-text="errores.confirmacion"></p>
 
-        <button type="submit">Crear cuenta</button>
+        <p class="error" x-cloak x-show="errorGeneral" x-text="errorGeneral"></p>
+
+        <button type="submit" :disabled="enviando">Crear cuenta</button>
     </form>
 
     <p>¿Ya tienes cuenta? <a href="index.html">Inicia sesión</a></p>
@@ -45,21 +47,22 @@
             return {
                 nuevo: { nombre: "", usuario: "", password: "", confirmacion: "" },
                 errores: {},
+                errorGeneral: "",
+                enviando: false,
 
                 init() {
                     const actual = usuarioActual();
                     if (actual) {
-                        location.replace(rutaPanel(actual, ""));
+                        location.replace(rutaPanel(actual));
                     }
                 },
 
-                validar(datos) {
+                validar() {
                     const errores = {};
-                    const nombre = this.nuevo.nombre.trim();
                     const usuario = this.nuevo.usuario.trim().toLowerCase();
                     const password = this.nuevo.password;
 
-                    if (nombre === "") {
+                    if (this.nuevo.nombre.trim() === "") {
                         errores.nombre = "Ingresa tu nombre completo.";
                     }
 
@@ -69,8 +72,6 @@
                         errores.usuario = "El usuario debe tener al menos 3 caracteres.";
                     } else if (!/^[a-z0-9_]+$/.test(usuario)) {
                         errores.usuario = "Usa solo letras, números o guion bajo.";
-                    } else if (datos.usuarios.some((u) => u.usuario === usuario)) {
-                        errores.usuario = "Ese nombre de usuario ya existe.";
                     }
 
                     if (password === "") {
@@ -88,28 +89,30 @@
                     return errores;
                 },
 
-                enviar() {
-                    const datos = cargarDatos();
-                    this.errores = this.validar(datos);
+                async enviar() {
+                    this.errorGeneral = "";
+                    this.errores = this.validar();
                     if (Object.keys(this.errores).length > 0) {
                         return;
                     }
 
-                    const usuario = this.nuevo.usuario.trim().toLowerCase();
-                    datos.usuarios.push({
-                        id: siguienteId(datos.usuarios),
-                        usuario: usuario,
-                        password: this.nuevo.password,
-                        nombre: this.nuevo.nombre.trim(),
-                        rol: "usuario",
-                        cultivos: [],
-                        sensores: [],
-                        lecturas: []
-                    });
-                    guardarDatos(datos);
-
-                    const creado = iniciarSesion(usuario, this.nuevo.password);
-                    location.href = rutaPanel(creado, "");
+                    this.enviando = true;
+                    try {
+                        const creado = await registrarCuenta({
+                            nombre: this.nuevo.nombre,
+                            usuario: this.nuevo.usuario,
+                            password: this.nuevo.password
+                        });
+                        location.href = rutaPanel(creado);
+                    } catch (error) {
+                        if (Object.keys(error.errores).length > 0) {
+                            this.errores = error.errores;
+                        } else {
+                            this.errorGeneral = error.message;
+                        }
+                    } finally {
+                        this.enviando = false;
+                    }
                 }
             };
         }
