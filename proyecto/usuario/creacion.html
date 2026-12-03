@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#2e7d32">
     <link rel="icon" href="../img/icon-192.png">
     <link rel="apple-touch-icon" href="../img/icon-192.png">
-    <script src="../js/datos.js"></script>
+    <script src="../js/api.js"></script>
     <script src="../js/sesion.js"></script>
     <script src="../js/pwa.js"></script>
     <script>exigirRol("usuario")</script>
@@ -83,7 +83,9 @@
                 <p class="error" x-cloak x-show="errores.unidad" x-text="errores.unidad"></p>
             </div>
 
-            <button type="submit" x-text="editando ? 'Guardar cambios' : 'Guardar'"></button>
+            <p class="error" x-cloak x-show="errorGeneral" x-text="errorGeneral"></p>
+
+            <button type="submit" :disabled="enviando" x-text="editando ? 'Guardar cambios' : 'Guardar'"></button>
             <a class="btn-editar" href="invernadero.html">Cancelar</a>
 
         </form>
@@ -93,58 +95,59 @@
     <script>
         function creacion() {
             return {
-                datos: null,
-                usuario: { cultivos: [], sensores: [], lecturas: [] },
-
                 entidad: "cultivo",
                 editando: false,
                 idEditado: null,
-                nombreOriginal: "",
                 noEncontrado: false,
-
-                tiposCultivo: ["Alimentario", "Flor", "Hierba", "Frutal", "Otro"],
-
+                enviando: false,
+                errorGeneral: "",
+                tiposCultivo: TIPOS_CULTIVO,
                 cultivo: { nombre: "", tipo: "", fecha: "", estacional: false },
                 sensor: { nombre: "", descripcion: "", unidad: "" },
-
                 errores: {},
 
-                init() {
-                    const actual = usuarioActual();
-                    if (!actual) {
+                async init() {
+                    if (!usuarioActual()) {
                         return;
                     }
-                    this.datos = cargarDatos();
-                    this.usuario = this.datos.usuarios.find((u) => u.id === actual.id);
-
                     const params = new URLSearchParams(location.search);
                     const tipo = params.get("editar");
-                    const id = Number(params.get("id"));
+                    const id = params.get("id");
+                    if ((tipo !== "cultivo" && tipo !== "sensor") || !id) {
+                        return;
+                    }
 
-                    if (tipo === "cultivo" || tipo === "sensor") {
-                        this.entidad = tipo;
-                        const lista = tipo === "cultivo" ? this.usuario.cultivos : this.usuario.sensores;
-                        const existente = lista.find((e) => e.id === id);
-
-                        if (!existente) {
-                            this.noEncontrado = true;
-                            return;
-                        }
-
+                    this.entidad = tipo;
+                    const recurso = tipo === "cultivo" ? "/cultivos/" : "/sensores/";
+                    try {
+                        const existente = await api(recurso + encodeURIComponent(id));
                         this.editando = true;
-                        this.idEditado = id;
+                        this.idEditado = existente.id;
                         if (tipo === "cultivo") {
-                            this.cultivo = { ...existente };
+                            this.cultivo = {
+                                nombre: existente.nombre,
+                                tipo: existente.tipo,
+                                fecha: existente.fecha,
+                                estacional: existente.estacional
+                            };
                         } else {
-                            this.sensor = { ...existente };
-                            this.nombreOriginal = existente.nombre;
+                            this.sensor = {
+                                nombre: existente.nombre,
+                                descripcion: existente.descripcion,
+                                unidad: existente.unidad
+                            };
+                        }
+                    } catch (error) {
+                        if (error.estado === 404) {
+                            this.noEncontrado = true;
+                        } else {
+                            this.errorGeneral = error.message;
                         }
                     }
                 },
 
                 get titulo() {
-                    const accion = this.editando ? "Editar" : "Agregar";
-                    return accion + " " + this.entidad;
+                    return (this.editando ? "Editar " : "Agregar ") + this.entidad;
                 },
 
                 validarCultivo() {
@@ -163,20 +166,8 @@
 
                 validarSensor() {
                     const errores = {};
-                    const nombre = this.sensor.nombre.trim();
-
-                    if (nombre === "") {
+                    if (this.sensor.nombre.trim() === "") {
                         errores.nombre = "Ingresa el nombre del sensor.";
-                    } else {
-                        const repetido = this.datos.usuarios.some((u) =>
-                            u.sensores.some((s) =>
-                                s.nombre.toLowerCase() === nombre.toLowerCase() &&
-                                !(this.editando && u.id === this.usuario.id && s.id === this.idEditado)
-                            )
-                        );
-                        if (repetido) {
-                            errores.nombre = "Ya existe un sensor con ese nombre.";
-                        }
                     }
                     if (this.sensor.descripcion.trim() === "") {
                         errores.descripcion = "Ingresa una descripción.";
@@ -187,52 +178,32 @@
                     return errores;
                 },
 
-                guardar() {
+                async guardar() {
+                    this.errorGeneral = "";
                     this.errores = this.entidad === "cultivo" ? this.validarCultivo() : this.validarSensor();
                     if (Object.keys(this.errores).length > 0) {
                         return;
                     }
 
-                    if (this.entidad === "cultivo") {
-                        this.guardarCultivo();
-                    } else {
-                        this.guardarSensor();
-                    }
-                    guardarDatos(this.datos);
-                    location.href = "invernadero.html";
-                },
+                    const recurso = this.entidad === "cultivo" ? "/cultivos" : "/sensores";
+                    const cuerpo = this.entidad === "cultivo" ? this.cultivo : this.sensor;
 
-                guardarCultivo() {
-                    const campos = {
-                        nombre: this.cultivo.nombre.trim(),
-                        tipo: this.cultivo.tipo,
-                        fecha: this.cultivo.fecha,
-                        estacional: this.cultivo.estacional
-                    };
-                    if (this.editando) {
-                        const existente = this.usuario.cultivos.find((c) => c.id === this.idEditado);
-                        Object.assign(existente, campos);
-                    } else {
-                        this.usuario.cultivos.push({ id: siguienteId(this.usuario.cultivos), ...campos });
-                    }
-                },
-
-                guardarSensor() {
-                    const campos = {
-                        nombre: this.sensor.nombre.trim(),
-                        descripcion: this.sensor.descripcion.trim(),
-                        unidad: this.sensor.unidad.trim()
-                    };
-                    if (this.editando) {
-                        this.usuario.lecturas.forEach((l) => {
-                            if (l.sensor === this.nombreOriginal) {
-                                l.sensor = campos.nombre;
-                            }
-                        });
-                        const existente = this.usuario.sensores.find((s) => s.id === this.idEditado);
-                        Object.assign(existente, campos);
-                    } else {
-                        this.usuario.sensores.push({ id: siguienteId(this.usuario.sensores), ...campos });
+                    this.enviando = true;
+                    try {
+                        if (this.editando) {
+                            await api(recurso + "/" + this.idEditado, { metodo: "PUT", cuerpo });
+                        } else {
+                            await api(recurso, { metodo: "POST", cuerpo });
+                        }
+                        location.href = "invernadero.html";
+                    } catch (error) {
+                        if (Object.keys(error.errores).length > 0) {
+                            this.errores = error.errores;
+                        } else {
+                            this.errorGeneral = error.message;
+                        }
+                    } finally {
+                        this.enviando = false;
                     }
                 }
             };

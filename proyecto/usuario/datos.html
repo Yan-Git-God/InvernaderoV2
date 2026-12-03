@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#2e7d32">
     <link rel="icon" href="../img/icon-192.png">
     <link rel="apple-touch-icon" href="../img/icon-192.png">
-    <script src="../js/datos.js"></script>
+    <script src="../js/api.js"></script>
     <script src="../js/sesion.js"></script>
     <script src="../js/pwa.js"></script>
     <script>exigirRol("usuario")</script>
@@ -30,28 +30,47 @@
 
     <main x-data="datosSensor()">
 
-        <p x-cloak x-show="usuario.sensores.length === 0">
+        <p x-show="cargando">Cargando...</p>
+        <p class="error" x-cloak x-show="errorCarga" x-text="errorCarga"></p>
+
+        <p x-cloak x-show="!cargando && sensores.length === 0">
             Aún no tienes sensores registrados. <a href="creacion.html">Agrega el primero</a>.
         </p>
 
-        <div x-cloak x-show="usuario.sensores.length > 0">
+        <div x-cloak x-show="!cargando && sensores.length > 0">
 
             <label for="selectorSensor">Selecciona un sensor:</label>
             <select id="selectorSensor" x-model="sensorSeleccionado">
-                <template x-for="s in usuario.sensores" :key="s.id">
+                <template x-for="s in sensores" :key="s.id">
                     <option :value="s.nombre" x-text="s.nombre"></option>
                 </template>
             </select>
 
             <p x-text="sensor ? 'Descripción: ' + sensor.descripcion + ' (' + sensor.unidad + ')' : ''"></p>
 
-            <p x-cloak x-show="lecturasSensor.length === 0">Este sensor aún no tiene datos registrados.</p>
+            <p x-cloak x-show="lecturas.length === 0">Este sensor aún no tiene datos registrados.</p>
 
-            <div class="grafico" x-cloak x-show="lecturasSensor.length > 0">
+            <div class="grafico" x-cloak x-show="lecturas.length > 0">
                 <canvas x-ref="lienzo"></canvas>
             </div>
 
-            <section x-cloak x-show="lecturasSensor.length > 0">
+            <form @submit.prevent="registrarLectura()" novalidate>
+                <h2>Registrar un dato</h2>
+
+                <label for="fechaLectura">Fecha de captación:</label>
+                <input type="date" id="fechaLectura" x-model="nueva.fecha" :class="{ 'campo-error': erroresLectura.fecha }">
+                <p class="error" x-cloak x-show="erroresLectura.fecha" x-text="erroresLectura.fecha"></p>
+
+                <label for="valorLectura">Valor captado:</label>
+                <input type="text" id="valorLectura" inputmode="decimal" x-model="nueva.valor" :class="{ 'campo-error': erroresLectura.valor }">
+                <p class="error" x-cloak x-show="erroresLectura.valor" x-text="erroresLectura.valor"></p>
+
+                <p class="exito" x-cloak x-show="mensajeLectura" x-text="mensajeLectura"></p>
+
+                <button type="submit" :disabled="enviando">Registrar dato</button>
+            </form>
+
+            <section x-cloak x-show="lecturas.length > 0">
                 <h2>Datos registrados</h2>
                 <div class="tabla-scroll">
                     <table>
@@ -82,39 +101,93 @@
             let grafico = null;
 
             return {
-                usuario: { sensores: [], lecturas: [] },
+                sensores: [],
                 sensorSeleccionado: "",
+                lecturas: [],
+                cargando: true,
+                enviando: false,
+                errorCarga: "",
+                nueva: { fecha: new Date().toISOString().slice(0, 10), valor: "" },
+                erroresLectura: {},
+                mensajeLectura: "",
 
-                init() {
-                    const actual = usuarioActual();
-                    if (!actual) {
+                async init() {
+                    if (!usuarioActual()) {
                         return;
                     }
-                    this.usuario = actual;
-                    if (this.usuario.sensores.length > 0) {
-                        this.sensorSeleccionado = this.usuario.sensores[0].nombre;
+                    try {
+                        this.sensores = await api("/sensores");
+                        if (this.sensores.length > 0) {
+                            this.sensorSeleccionado = this.sensores[0].nombre;
+                            await this.cargarLecturas();
+                        }
+                    } catch (error) {
+                        this.errorCarga = error.message;
+                    } finally {
+                        this.cargando = false;
                     }
-                    this.$watch("sensorSeleccionado", () => this.dibujar());
-                    this.dibujar();
+                    this.$watch("sensorSeleccionado", () => {
+                        this.mensajeLectura = "";
+                        this.cargarLecturas();
+                    });
                 },
 
                 get sensor() {
-                    return this.usuario.sensores.find((s) => s.nombre === this.sensorSeleccionado) || null;
-                },
-
-                get lecturasSensor() {
-                    return this.usuario.lecturas
-                        .filter((l) => l.sensor === this.sensorSeleccionado)
-                        .sort((a, b) => a.fecha.localeCompare(b.fecha));
+                    return this.sensores.find((s) => s.nombre === this.sensorSeleccionado) || null;
                 },
 
                 get lecturasTabla() {
-                    return [...this.lecturasSensor].reverse();
+                    return [...this.lecturas].reverse();
                 },
 
                 formatoFecha(fecha) {
-                    const partes = fecha.split("-");
-                    return partes[2] + "/" + partes[1] + "/" + partes[0];
+                    return formatoFecha(fecha);
+                },
+
+                async cargarLecturas() {
+                    this.errorCarga = "";
+                    try {
+                        this.lecturas = await api("/lecturas?sensor=" + encodeURIComponent(this.sensorSeleccionado));
+                    } catch (error) {
+                        this.lecturas = [];
+                        this.errorCarga = error.message;
+                    }
+                    this.dibujar();
+                },
+
+                async registrarLectura() {
+                    this.mensajeLectura = "";
+                    this.erroresLectura = {};
+
+                    const valor = this.nueva.valor.trim().replace(",", ".");
+                    if (this.nueva.fecha === "") {
+                        this.erroresLectura.fecha = "Selecciona la fecha de captación.";
+                    }
+                    if (valor === "" || Number.isNaN(Number(valor))) {
+                        this.erroresLectura.valor = "Ingresa un valor numérico.";
+                    }
+                    if (Object.keys(this.erroresLectura).length > 0) {
+                        return;
+                    }
+
+                    this.enviando = true;
+                    try {
+                        await api("/lecturas", {
+                            metodo: "POST",
+                            cuerpo: { sensorNombre: this.sensorSeleccionado, fecha: this.nueva.fecha, valor: Number(valor) }
+                        });
+                        this.nueva.valor = "";
+                        this.mensajeLectura = "Dato registrado.";
+                        await this.cargarLecturas();
+                    } catch (error) {
+                        if (Object.keys(error.errores).length > 0) {
+                            this.erroresLectura = error.errores;
+                        } else {
+                            this.errorCarga = error.message;
+                        }
+                    } finally {
+                        this.enviando = false;
+                    }
                 },
 
                 dibujar() {
@@ -124,18 +197,17 @@
                             grafico = null;
                         }
                         const sensor = this.sensor;
-                        const lecturas = this.lecturasSensor;
-                        if (!sensor || lecturas.length === 0) {
+                        if (!sensor || this.lecturas.length === 0) {
                             return;
                         }
 
                         grafico = new Chart(this.$refs.lienzo, {
                             type: "line",
                             data: {
-                                labels: lecturas.map((l) => this.formatoFecha(l.fecha)),
+                                labels: this.lecturas.map((l) => formatoFecha(l.fecha)),
                                 datasets: [{
                                     label: sensor.nombre + " (" + sensor.unidad + ")",
-                                    data: lecturas.map((l) => l.valor),
+                                    data: this.lecturas.map((l) => l.valor),
                                     borderColor: "#2e7d32",
                                     backgroundColor: "rgba(46, 125, 50, 0.15)",
                                     fill: true,
