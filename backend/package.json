@@ -5,15 +5,18 @@
     "main": "src/server.js",
     "scripts": {
         "start": "node src/server.js",
-        "dev": "nodemon src/server.js"
+        "dev": "nodemon src/server.js",
+        "seed": "node src/seed/seed.js"
     },
     "engines": {
         "node": ">=18"
     },
     "license": "ISC",
     "dependencies": {
+        "bcryptjs": "^2.4.3",
         "dotenv": "^16.6.1",
         "express": "^4.22.3",
+        "jsonwebtoken": "^9.0.3",
         "mongoose": "^8.24.11"
     },
     "devDependencies": {
