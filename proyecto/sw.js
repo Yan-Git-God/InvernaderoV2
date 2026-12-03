@@ -1,4 +1,4 @@
-const CACHE = "invernadero-v1";
+const CACHE = "invernadero-v2";
 
 const ARCHIVOS = [
     "./",
@@ -6,7 +6,7 @@ const ARCHIVOS = [
     "./registro.html",
     "./manifest.json",
     "./css/styles.css",
-    "./js/datos.js",
+    "./js/api.js",
     "./js/sesion.js",
     "./js/pwa.js",
     "./js/vendor/alpine.min.js",
@@ -44,8 +44,9 @@ self.addEventListener("activate", (evento) => {
 
 self.addEventListener("fetch", (evento) => {
     const peticion = evento.request;
+    const url = new URL(peticion.url);
 
-    if (peticion.method !== "GET" || new URL(peticion.url).origin !== self.location.origin) {
+    if (peticion.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")) {
         return;
     }
 
